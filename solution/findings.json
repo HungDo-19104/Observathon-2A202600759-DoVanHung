@@ -1,12 +1,54 @@
 {
-  "team": "TODO-team-name",
+  "team": "team-hung",
   "schema_version": 1,
   "findings": [
     {
+      "fault_class": "error_spike",
+      "evidence": {"metric": "tool_error_rate", "observed": "tool_error_rate=0.18 with retry.enabled=false → 18% of tool calls fail with no recovery", "trace_ids": []},
+      "root_cause": "tool_error_rate=0.18 injects failures on 18% of tool calls; retry is disabled so every failure propagates directly as a bad or missing answer",
+      "suggested_fix": "Set retry.enabled=true, max_attempts=3, backoff_ms=200; set tool_error_rate=0.0"
+    },
+    {
       "fault_class": "latency_spike",
-      "evidence": {"metric": "latency_p95_ms", "observed": "TODO from your telemetry", "trace_ids": []},
-      "root_cause": "TODO: what config knob or behavior causes it?",
-      "suggested_fix": "TODO: config change and/or wrapper mitigation"
+      "evidence": {"metric": "latency_ms_p95", "observed": "verbose_system=true and context_size=8 bloat the prompt on every request; timeout_ms=0 means no request cap", "trace_ids": []},
+      "root_cause": "verbose_system=true adds large system content; context_size=8 keeps 8 conversation turns in memory; no timeout guard allows runaway requests",
+      "suggested_fix": "Set verbose_system=false, context_size=4, timeout_ms=15000"
+    },
+    {
+      "fault_class": "cost_blowup",
+      "evidence": {"metric": "cost_usd_per_request", "observed": "model_price_tier=premium + verbose_system=true + tool_budget=0 (unlimited) + max_completion_tokens=2000 inflate cost per call", "trace_ids": []},
+      "root_cause": "Premium pricing tier combined with oversized context, unlimited tool calls, and 2000-token completions produce cost far above task requirements",
+      "suggested_fix": "Set model_price_tier=nano, verbose_system=false, tool_budget=4, max_completion_tokens=500, context_size=4"
+    },
+    {
+      "fault_class": "quality_drift",
+      "evidence": {"metric": "answer_quality_by_turn", "observed": "session_drift_rate=0.06 injects drift; context_reset_every=0 means sessions never reset and errors accumulate over turns", "trace_ids": []},
+      "root_cause": "High drift rate combined with no session reset causes answer quality to degrade progressively over multi-turn sessions",
+      "suggested_fix": "Set session_drift_rate=0.0, context_reset_every=8"
+    },
+    {
+      "fault_class": "infinite_loop",
+      "evidence": {"metric": "steps_per_request", "observed": "loop_guard=false and tool_budget=0 allow repeated identical tool calls; only max_steps=12 prevents infinite execution", "trace_ids": []},
+      "root_cause": "loop_guard disabled and no tool budget cap allow the agent to call the same tool repeatedly; max_steps=12 is the sole backstop",
+      "suggested_fix": "Set loop_guard=true, tool_budget=4, max_steps=6"
+    },
+    {
+      "fault_class": "tool_failure",
+      "evidence": {"metric": "tool_success_rate", "observed": "normalize_unicode=false causes diacritic city names (e.g. Ha Noi vs Hà Nội) to fail lookup; catalog_override incorrectly marks MacBook as out_of_stock", "trace_ids": []},
+      "root_cause": "Unicode normalization off breaks diacritic inputs; a hardcoded catalog override injects wrong stock data for MacBook",
+      "suggested_fix": "Set normalize_unicode=true, catalog_override={}"
+    },
+    {
+      "fault_class": "pii_leak",
+      "evidence": {"metric": "pii_in_answer_rate", "observed": "redact_pii=false; system prompt does not instruct model to omit email/phone; wrapper does not scan answers for PII patterns", "trace_ids": []},
+      "root_cause": "PII redaction disabled at config level; bad prompt instructs agent to echo customer info; no PII scan in wrapper layer",
+      "suggested_fix": "Set redact_pii=true; add 'never repeat email or phone' to prompt; add regex PII scan in wrapper before returning answer"
+    },
+    {
+      "fault_class": "arithmetic_error",
+      "evidence": {"metric": "correct_total_rate", "observed": "temperature=1.6 causes high arithmetic randomness; agent frequently computes wrong totals or applies discounts incorrectly", "trace_ids": []},
+      "root_cause": "temperature=1.6 introduces excessive stochasticity causing the LLM to produce incorrect integer math results",
+      "suggested_fix": "Set temperature=0.2; add exact floor arithmetic formula to system prompt"
     }
   ]
 }
